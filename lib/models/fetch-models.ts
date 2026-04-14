@@ -164,7 +164,12 @@ export async function fetchOpenAIModels(): Promise<Model[]> {
   }
 
   try {
-    const json = await fetchJson('https://api.openai.com/v1/models', {
+    const baseUrl = process.env.OPENAI_BASE_URL
+      ? process.env.OPENAI_BASE_URL.replace(/\/$/, '')
+      : 'https://api.openai.com/v1'
+    const isCustomBase = !!process.env.OPENAI_BASE_URL
+
+    const json = await fetchJson(`${baseUrl}/models`, {
       Authorization: `Bearer ${process.env.OPENAI_API_KEY}`
     })
 
@@ -174,7 +179,7 @@ export async function fetchOpenAIModels(): Promise<Model[]> {
         data
           .map(item => String(item?.id ?? ''))
           .filter(Boolean)
-          .filter(passesOpenAIFilters)
+          .filter(id => isCustomBase ? !id.toLowerCase().includes('embed') : passesOpenAIFilters(id))
           .map(id => ({
             id,
             name: id,
@@ -342,6 +347,38 @@ export async function fetchOllamaModels(): Promise<Model[]> {
   }
 }
 
+export async function fetchOpenAICompatibleModels(): Promise<Model[]> {
+  if (!isProviderEnabled('openai-compatible')) {
+    return []
+  }
+
+  try {
+    const baseUrl = process.env.OPENAI_COMPATIBLE_API_BASE_URL!.replace(/\/$/, '')
+    const json = await fetchJson(`${baseUrl}/models`, {
+      Authorization: `Bearer ${process.env.OPENAI_COMPATIBLE_API_KEY}`
+    })
+
+    const data = Array.isArray(json?.data) ? json.data : []
+    return sortModels(
+      dedupeModels(
+        data
+          .map(item => String(item?.id ?? ''))
+          .filter(Boolean)
+          .filter(id => !id.toLowerCase().includes('embed'))
+          .map(id => ({
+            id,
+            name: id,
+            provider: 'Straico',
+            providerId: 'openai-compatible'
+          }))
+      )
+    )
+  } catch (error) {
+    console.warn('[ModelFetch] Failed to fetch OpenAI-Compatible models:', error)
+    return []
+  }
+}
+
 export async function fetchGatewayModels(): Promise<Model[]> {
   if (!isProviderEnabled('gateway')) {
     return []
@@ -389,16 +426,17 @@ export async function fetchAvailableModels(options?: {
     return modelsCache.value
   }
 
-  const [openai, anthropic, google, ollama, gateway] = await Promise.all([
+  const [openai, anthropic, google, ollama, gateway, compatible] = await Promise.all([
     fetchOpenAIModels(),
     fetchAnthropicModels(),
     fetchGoogleModels(),
     fetchOllamaModels(),
-    fetchGatewayModels()
+    fetchGatewayModels(),
+    fetchOpenAICompatibleModels()
   ])
 
   const grouped = groupByProvider(
-    dedupeModels([...openai, ...anthropic, ...google, ...ollama, ...gateway])
+    dedupeModels([...openai, ...anthropic, ...google, ...ollama, ...gateway, ...compatible])
   )
 
   // Keep stable ordering for each provider list.

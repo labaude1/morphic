@@ -6,6 +6,14 @@ import { createProviderRegistry, LanguageModel } from 'ai'
 import { createOllama } from 'ai-sdk-ollama'
 
 // Build providers object conditionally
+// When a custom base URL is set, create a dedicated provider pointing to the proxy
+const customOpenAI = process.env.OPENAI_BASE_URL
+  ? createOpenAI({
+      apiKey: process.env.OPENAI_API_KEY,
+      baseURL: process.env.OPENAI_BASE_URL
+    })
+  : null
+
 const providers: Record<string, any> = {
   openai,
   anthropic,
@@ -46,6 +54,23 @@ export function getModel(model: string): LanguageModel {
     })
 
     return lm
+  }
+
+  // When a custom base URL is configured (proxy), use .chat() to force
+  // /v1/chat/completions instead of the new /v1/responses endpoint.
+  if (model.startsWith('openai:') && customOpenAI) {
+    const modelId = model.slice('openai:'.length)
+    return customOpenAI.chat(modelId)
+  }
+
+  // Straico proxy also only implements /v1/chat/completions
+  if (model.startsWith('openai-compatible:')) {
+    const modelId = model.slice('openai-compatible:'.length)
+    const straicoProvider = createOpenAI({
+      apiKey: process.env.OPENAI_COMPATIBLE_API_KEY,
+      baseURL: process.env.OPENAI_COMPATIBLE_API_BASE_URL
+    })
+    return straicoProvider.chat(modelId)
   }
 
   return registry.languageModel(
